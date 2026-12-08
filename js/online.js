@@ -16,7 +16,9 @@ async function ensureUser(u) {
   const r = uref(u.uid), s = await fs.getDoc(r), base = { name: u.displayName || "Joueur", photo: u.photoURL || "" };
   if (!s.exists() || s.data().rating_blitz === undefined) await fs.setDoc(r, { ...base, rating_bullet: 1200, rating_blitz: 1200, rating_rapid: 1200, games_bullet: 0, games_blitz: 0, games_rapid: 0 }, { merge: true });
   else await fs.updateDoc(r, base);
-  return (await fs.getDoc(r)).data();
+  const d = (await fs.getDoc(r)).data(), sv = (d.nick || d.name || "Joueur").toLowerCase();
+  if (d.search !== sv) await fs.updateDoc(r, { search: sv });
+  return { ...d, search: sv };
 }
 
 async function joinGame(id) {
@@ -63,9 +65,10 @@ const clock = side => g[side + "Ms"] - (g.status === "active" && g.moves.length 
 function render() {
   if (!g) return;
   const flip = myC === "b", top = flip ? "w" : "b", bot = flip ? "b" : "w";
-  const name = s => g[s] ? g[s].name : "En attente…", sub = s => g[s] ? "Elo " + g[s].rating : "";
-  $("top-name").textContent = name(top); $("top-sub").textContent = sub(top);
-  $("bot-name").textContent = name(bot); $("bot-sub").textContent = sub(bot);
+  const dsrc = viewPly === null ? game : replay(viewPly), diff = material(dsrc);
+  const sub = s => (g[s] ? "Elo " + g[s].rating : "") + ((s === "w" ? diff : -diff) > 0 ? "  +" + (s === "w" ? diff : -diff) : "");
+  const setName = (el, s) => { el.textContent = ""; if (!g[s]) { el.textContent = "En attente…"; return; } const a = document.createElement("a"); a.href = "profile.html?u=" + g[s].uid; a.style.color = "inherit"; a.textContent = g[s].name; el.appendChild(a); };
+  setName($("top-name"), top); $("top-sub").textContent = sub(top); setName($("bot-name"), bot); $("bot-sub").textContent = sub(bot);
   const b = $("o-board"); b.innerHTML = "";
   const cur = viewPly === null ? g.moves.length : viewPly, src = viewPly === null ? (pm.length && g.status === "active" && myC && g.turn !== myC ? virtual() : game) : replay(cur), last = cur ? g.moves[cur - 1] : "";
   for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
@@ -94,7 +97,7 @@ function render() {
   if (g.status === "active" && game.in_check()) st += " · Échec !";
   $("o-status").textContent = st;
   const over = g.status === "finished" || g.status === "aborted";
-  $("share").hidden = true; $("back").hidden = !over;
+  $("share").hidden = g.status !== "waiting"; $("copy-link").hidden = g.status !== "waiting"; $("back").hidden = !over;
   const opp = myC && g.w && g.b ? (myC === "w" ? g.b.uid : g.w.uid) : null, rm = $("rematch");
   rm.hidden = !(over && g.status === "finished" && myC); rm.disabled = !!(g.rematch && g.rematch[me.uid]);
   const asked = !!(g.rematch && opp && g.rematch[opp] && !g.rematch[me.uid]);
@@ -136,6 +139,8 @@ async function play(from, to) {
   const upd = { moves: [...g.moves, from + to + (m.promotion || "")], fen: game.fen(), turn: game.turn(), [side + "Ms"]: n >= 2 ? rem + g.tcInc * 1000 : rem };
   if (game.in_checkmate()) Object.assign(upd, { status: "finished", result: side === "w" ? "1-0" : "0-1", reason: "échec et mat" });
   else if (game.game_over()) Object.assign(upd, { status: "finished", result: "1/2-1/2", reason: "nulle" });
+  const prev = { moves: g.moves, fen: g.fen, turn: g.turn, ms: g[side + "Ms"], status: g.status, result: g.result, reason: g.reason };
+  Object.assign(g, { moves: upd.moves, fen: upd.fen, turn: upd.turn, [side + "Ms"]: upd[side + "Ms"], status: upd.status || g.status, result: upd.result || g.result, reason: upd.reason || g.reason }); recvAt = performance.now();
   sel = null; targets = []; render();
   try {
     await fs.runTransaction(db, async tx => {
@@ -143,7 +148,7 @@ async function play(from, to) {
       if (d.status !== "active" || d.turn !== side || d.moves.length !== n) throw new Error("stale");
       tx.update(gref(gid), upd);
     });
-  } catch (e) { game.load(g.fen); render(); }
+  } catch (e) { Object.assign(g, { moves: prev.moves, fen: prev.fen, turn: prev.turn, [side + "Ms"]: prev.ms, status: prev.status, result: prev.result, reason: prev.reason }); game.load(g.fen); render(); }
 }
 
 async function finish(cond, result, reason) {
@@ -274,7 +279,7 @@ if (auth) {
     if (!user) { me = null; setAccount(null); clearInterval(hb); unsubInv && unsubInv(); unsubGame && unsubGame(); stopSearch(); say(new URLSearchParams(location.search).get("g") ? "Connecte-toi avec Google (bouton en haut) pour rejoindre ce défi." : "Connecte-toi avec Google (bouton en haut) pour jouer en ligne."); return; }
     try {
       const data = await ensureUser(user); me = { uid: user.uid, name: data.nick || data.name || "Joueur", data };
-      setAccount(me); startPresence(); startInvites(); say("");
+      setAccount(me); refreshNick(); startPresence(); startInvites(); say("");
       const tp = new URLSearchParams(location.search), tid = tp.get("t");
       if (tid) { history.replaceState(null, "", location.pathname); quick(tp.get("tc") || "5|0", tid); return; }
       const id = tp.get("g");
@@ -307,9 +312,9 @@ function arrows(flip) {
   if (!pm.length) return;
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 8 8"); svg.setAttribute("class", "arrows");
   const ctr = s => { const f = files.indexOf(s[0]), r = Number(s[1]); return [(flip ? 7 - f : f) + .5, (flip ? r - 1 : 8 - r) + .5]; };
-  let h = '<defs><marker id="oah" markerWidth="3.2" markerHeight="3.2" refX="2.2" refY="1.6" orient="auto"><path d="M0,0L3.2,1.6L0,3.2z" fill="#f0a030"/></marker></defs>';
+  let h = '';
   pm.forEach((p, i) => { const [x1, y1] = ctr(p.from), [x2, y2] = ctr(p.to), d = Math.hypot(x2 - x1, y2 - y1) || 1, k = .3 / d;
-    h += `<line x1="${x1}" y1="${y1}" x2="${x2 - (x2 - x1) * k}" y2="${y2 - (y2 - y1) * k}" stroke="#f0a030" stroke-opacity=".85" stroke-width=".14" stroke-linecap="round" marker-end="url(#oah)"/><circle cx="${x2 + .3}" cy="${y2 - .3}" r=".18" fill="#10151d" stroke="#f0a030" stroke-width=".04"/><text x="${x2 + .3}" y="${y2 - .24}" font-size=".24" font-weight="700" text-anchor="middle" fill="#f0a030">${i + 1}</text>`; });
+    h += `<circle cx="${x2}" cy="${y2}" r=".22" fill="#10151d" stroke="#f0a030" stroke-width=".04"/><text x="${x2}" y="${y2 + .08}" font-size=".3" font-weight="700" text-anchor="middle" fill="#f0a030">${i + 1}</text>`; });
   svg.innerHTML = h; $("o-board").appendChild(svg);
 }
 $("o-board").addEventListener("contextmenu", e => { e.preventDefault(); pm = []; sel = null; targets = []; if (g) render(); });
@@ -366,3 +371,25 @@ if (auth) {
   $("em-reset").onclick = async () => { try { await sendPasswordResetEmail(auth, val("em-mail")); msg("E-mail de réinitialisation envoyé."); } catch (e) { err(e); } };
   onAuthStateChanged(auth, u => { eb.classList.toggle("hidden", !!u); });
 }
+
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+function material(c) { let d = 0; c.board().forEach(r => r.forEach(p => { if (p && p.type !== "k") d += (p.color === "w" ? 1 : -1) * VAL[p.type]; })); return d; }
+
+// Partie privée : lien à copier, partager ou annuler
+$("priv-btn").addEventListener("click", async () => {
+  if (!me) { say("Connecte-toi (bouton en haut) pour inviter un ami."); return; }
+  const [m, i] = $("priv-tc").value.split("|").map(Number), c = cat(m);
+  const ref = await fs.addDoc(fs.collection(db, "chess_games"), { status: "waiting", vis: "private", tid: null, creator: { uid: me.uid, name: me.name, rating: mineRating(c) }, uids: [me.uid],
+    tcMin: m, tcInc: i, cat: c, moves: [], fen: new Chess().fen(), turn: "w", wMs: m * 60000, bMs: m * 60000, createdAt: fs.serverTimestamp() });
+  openGame(ref.id);
+});
+$("copy-link").addEventListener("click", async () => { const url = location.origin + location.pathname + "?g=" + gid;
+  try { await navigator.clipboard.writeText(url); $("copy-link").textContent = "Lien copié ✓"; } catch (e) { prompt("Copie ce lien :", url); } });
+
+// Pseudo : une dernière modification possible depuis les paramètres
+{ const b = document.createElement("button"); b.id = "nick-change"; b.type = "button"; b.className = "btn btn-ghost full"; b.textContent = "Changer mon pseudo (dernière fois)"; b.hidden = true;
+  document.querySelector(".drawer-card").insertBefore(b, $("logout")); window.refreshNick = () => { b.hidden = !(me && me.data.nickChanges === 1); };
+  b.onclick = async () => {
+    const n = (prompt("Attention : c'est ta dernière modification possible, ensuite ton pseudo ne pourra plus jamais être changé. Nouveau pseudo (2 à 20 caractères) :") || "").trim();
+    if (n.length < 2 || n.length > 20) return;
+    await fs.updateDoc(uref(me.uid), { nick: n, nickChanges: 2, search: n.toLowerCase() }); me.data = (await fs.getDoc(uref(me.uid))).data(); me.name = n; setAccount(me); refreshNick(); alert("Pseudo modifié. Il ne pourra plus être changé."); }; }
