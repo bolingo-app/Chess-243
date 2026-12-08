@@ -35,6 +35,11 @@
         <div id="search" hidden><span id="search-text">Recherche d'un adversaire…</span><button id="cancel-search" class="btn btn-small" type="button">Annuler</button></div>
       </div>
       <div class="panel">
+        <h3>Inviter un ami (lien privé)</h3>
+        <select id="priv-tc"><option value="1|0">1+0</option><option value="3|0">3+0</option><option value="3|2">3+2</option><option value="5|0" selected>5+0</option><option value="10|0">10+0</option><option value="15|0">15+0</option></select>
+        <button id="priv-btn" class="btn btn-ghost full" type="button">Créer un lien d'invitation</button>
+      </div>
+      <div class="panel">
         <h3>Jouer contre l'ordinateur</h3>
         <label for="cpu-tc">Cadence</label><select id="cpu-tc"><option value="1|0">1+0</option><option value="2|0">2+0</option><option value="2|1">2+1</option><option value="3|0">3+0</option><option value="3|2">3+2</option><option value="5|0" selected>5+0</option><option value="5|1">5+1</option><option value="5|3">5+3</option><option value="10|0">10+0</option><option value="15|0">15+0</option><option value="20|0">20+0</option><option value="30|0">30+0</option></select>
         <label for="cpu-level">Niveau de l'ordinateur</label><input id="cpu-level" type="range" min="1" max="19" value="10"><small id="cpu-level-text">Niveau 10/19</small>
@@ -143,7 +148,7 @@
         <div class="player-row bottom-player"><div class="avatar you">♙</div><div class="player-info"><strong id="bot-name">—</strong><small id="bot-sub"></small></div><div id="bot-clock" class="clock">--:--</div></div>
       </div>
       <p id="o-status" class="game-status"></p>
-      <div class="game-btns"><button id="share" class="btn btn-ghost" type="button" hidden>Copier le lien</button><button id="o-resign" class="btn btn-ghost" type="button">Abandonner</button><button id="rematch" class="btn btn-primary" type="button" hidden>Nouvelle partie</button><button id="back" class="btn btn-ghost" type="button" hidden>Accueil</button></div>
+      <div class="game-btns"><button id="copy-link" class="btn btn-ghost" type="button" hidden>Copier le lien</button><button id="share" class="btn btn-ghost" type="button" hidden>Partager</button><button id="o-resign" class="btn btn-ghost" type="button">Abandonner</button><button id="rematch" class="btn btn-primary" type="button" hidden>Nouvelle partie</button><button id="back" class="btn btn-ghost" type="button" hidden>Accueil</button></div>
     </section>
   </main>
   <footer>CHESS243 <span>·</span> Première version de développement</footer>

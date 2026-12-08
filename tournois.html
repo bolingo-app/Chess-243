@@ -27,7 +27,7 @@
 import { auth, db, fs, onAuthStateChanged } from "./js/firebase.js";
 const $ = id => document.getElementById(id), col = n => fs.collection(db, n);
 const code = () => Math.random().toString(36).slice(2, 8).toUpperCase();
-let me = null, myName = "Joueur";
+let me = null, myName = "Joueur", unsubChat = null;
 const fmt = ms => new Date(ms).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 document.querySelectorAll(".tabs .btn").forEach(b => b.onclick = () => { document.querySelectorAll(".tabs .btn").forEach(x => x.classList.toggle("on", x === b)); $("tab-t").hidden = b.dataset.t !== "t"; $("tab-g").hidden = b.dataset.t !== "g"; });
 if (!auth) $("msg").textContent = "Firebase non configuré.";
@@ -80,6 +80,12 @@ async function showG(id) {
   const g = (await fs.getDoc(fs.doc(db, "chess_groups", id))).data(), box = $("g-detail"), inG = g.members.includes(me.uid); box.hidden = false; box.innerHTML = "<h3></h3><small></small><ul class='rows'></ul>";
   box.querySelector("h3").textContent = g.name; box.querySelector("small").textContent = (g.code && inG ? `Code d'invitation : ${g.code} · ` : "") + g.members.length + " membre(s)";
   const ul = box.querySelector("ul"); g.members.forEach(u => { const li = document.createElement("li"), a = document.createElement("a"); a.href = "profile.html?u=" + u; a.style.color = "inherit"; a.textContent = g.names[u] || "Joueur"; li.appendChild(a); ul.appendChild(li); });
+  unsubChat && unsubChat(); unsubChat = null;
+  if (inG) { box.insertAdjacentHTML("beforeend", '<h3>Discussion</h3><div id="chat" class="chat"></div><input type="text" id="chat-in" placeholder="Message…" maxlength="300"><button id="chat-send" class="btn btn-small" type="button">Envoyer</button>');
+    unsubChat = fs.onSnapshot(fs.query(fs.collection(db, "chess_groups", id, "messages"), fs.orderBy("at", "desc"), fs.limit(50)), s => { const c = $("chat"); if (!c) return; c.innerHTML = "";
+      s.docs.slice().reverse().forEach(d => { const x = d.data(), p = document.createElement("p"), b = document.createElement("strong"); b.textContent = x.name + " : "; p.append(b, x.text); c.appendChild(p); }); c.scrollTop = c.scrollHeight; });
+    const send = async () => { const v = $("chat-in").value.trim(); if (!v) return; $("chat-in").value = ""; await fs.addDoc(fs.collection(db, "chess_groups", id, "messages"), { uid: me.uid, name: myName, text: v, at: Date.now() }); };
+    $("chat-send").onclick = send; $("chat-in").onkeydown = e => { if (e.key === "Enter") send(); }; }
   if (!inG && g.vis === "public") { const b = document.createElement("button"); b.className = "btn btn-primary full"; b.textContent = "Rejoindre le groupe"; b.onclick = () => joinG(id); box.appendChild(b); }
   box.scrollIntoView({ behavior: "smooth" });
 }

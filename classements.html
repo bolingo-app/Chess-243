@@ -3,14 +3,20 @@
 <title>Chess243 — Classements</title><link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/online.css"></head>
 <body>
 <header class="topbar"><a class="brand" href="./"><span class="brand-mark">♞</span><span>CHESS<span class="accent">243</span></span></a><a class="btn btn-small" href="./">← Accueil</a></header>
-<main class="online"><div class="panel"><h3>Classements Elo</h3>
+<main class="online"><div class="panel"><h3>Rechercher un joueur</h3><input type="text" id="q" placeholder="Pseudo…" maxlength="20"><ul id="res" class="rows"></ul></div>
+<div class="panel"><h3>Classements Elo</h3>
 <div class="tabs"><button class="btn btn-small" data-c="bullet">Bullet</button><button class="btn btn-small on" data-c="blitz">Blitz</button><button class="btn btn-small" data-c="rapid">Rapide</button></div>
 <p id="mine"></p><ol id="lb" class="rows"></ol></div></main>
 <script type="module">
 import { auth, db, fs, onAuthStateChanged } from "./js/firebase.js";
 const $ = id => document.getElementById(id); let uid = null;
 async function load(c) {
-  document.querySelectorAll(".tabs .btn").forEach(b => b.classList.toggle("on", b.dataset.c === c));
+  $("q").oninput = async () => { const q = $("q").value.trim().toLowerCase(), ul = $("res"); ul.innerHTML = ""; if (q.length < 2 || !uid) return;
+  const s = await fs.getDocs(fs.query(fs.collection(db, "chess_users"), fs.where("search", ">=", q), fs.where("search", "<=", q + "\uf8ff"), fs.limit(15)));
+  s.docs.forEach(d => { const x = d.data(), li = document.createElement("li"), a = document.createElement("a"); a.href = "profile.html?u=" + d.id; a.style.color = "inherit"; a.textContent = x.nick || x.name; li.appendChild(a);
+    const r = document.createElement("small"); r.textContent = "Blitz " + x.rating_blitz; li.appendChild(r); ul.appendChild(li); });
+  if (!s.docs.length) ul.innerHTML = "<li><small>Aucun joueur trouvé.</small></li>"; };
+document.querySelectorAll(".tabs .btn").forEach(b => b.classList.toggle("on", b.dataset.c === c));
   const users = fs.collection(db, "chess_users"), f = "rating_" + c, ol = $("lb"); ol.innerHTML = "";
   const snap = await fs.getDocs(fs.query(users, fs.orderBy(f, "desc"), fs.limit(100)));
   snap.docs.forEach((d, i) => { const x = d.data(), li = document.createElement("li");
